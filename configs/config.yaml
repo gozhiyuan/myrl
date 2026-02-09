@@ -1,0 +1,8 @@
+defaults:
+  - env: reacher
+  - policy: bc
+  - world_model: ensemble
+  - eval: default
+
+seed: 42
+device: cpu

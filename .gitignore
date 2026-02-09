@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+dist/
+build/
+*.so
+
+# Virtual environments
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# uv
+uv.lock
+
+# Project outputs
+data/demos/*.h5
+data/transitions/*.h5
+checkpoints/*.pt
+checkpoints/*.onnx
+checkpoints/*.onnx.data
+*.onnx.data
+checkpoints/*.zip
+outputs/logs/
+outputs/figures/*.png
+outputs/evaluations/*.json
+
+# Weights & Biases
+wandb/
+
+# pytest
+.pytest_cache/
+
+# Coverage
+.coverage
+htmlcov/
+
+# Hydra
+outputs/*/
+multirun/
+
+# Secrets
+.env
+*.secret
+PRIVATE_*

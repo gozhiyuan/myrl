@@ -6,7 +6,7 @@ This guide teaches you how to train a robot policy through imitation learning, a
 
 **Prerequisites:** Environment configured, dependencies installed  
 **Time Required:** 1-2 hours for first implementation, 30 minutes once familiar  
-**Key Scripts:** `01_generate_demos.py`, `02_train_bc.py`  
+**Key Scripts:** `scripts/01_generate_demos.py`, `scripts/02_train_bc.py`
 **Output:** Trained policy checkpoint in `checkpoints/bc_policy.pt`  
 **Success Metrics:** Validation loss < 0.02, policy achieves 65-75% of expert performance
 
@@ -111,6 +111,8 @@ for episode in range(100):
     demos.append(episode_data)
 ```
 
+> **Implementation note:** In our system, demo generation is handled by `src.data.collectors.generate_demos()`. The current implementation uses a random policy as a placeholder. To generate meaningful demonstrations, replace the random sampling with a scripted expert like the one shown above. See `src/data/collectors.py`.
+
 Scripted demonstrations are perfectly consistent and optimal for the algorithm you programmed. The downside is they might not generalize well if the script doesn't handle edge cases, or they might show behavior that's difficult for a neural network to learn (for instance, if the script uses discrete logic that's hard to approximate with smooth function approximation).
 
 **Method 3: Pre-trained Controllers or Optimal Control**
@@ -206,6 +208,12 @@ train_loader = DataLoader(train_dataset, batch_size=256, shuffle=True)
 val_loader = DataLoader(val_dataset, batch_size=256, shuffle=False)
 ```
 
+> **Implementation note:** Our actual dataset class is at `src.data.dataset.BCDataset`. It loads directly from HDF5 files:
+> ```python
+> from src.data.dataset import BCDataset
+> dataset = BCDataset("data/demos/demos.h5")
+> ```
+
 ### Step 3: Design the Policy Network
 
 The policy network is a neural network that takes the robot's observation as input and outputs the action to take. For continuous control tasks (most robotics), this is a function approximator that maps continuous states to continuous actions.
@@ -233,6 +241,12 @@ class BCPolicy(nn.Module):
     def forward(self, obs):
         return self.network(obs)
 ```
+
+> **Implementation note:** Our policy network is at `src.policies.networks.BCPolicy`. It includes dropout for regularization:
+> ```python
+> from src.policies.networks import BCPolicy
+> policy = BCPolicy(obs_dim=11, action_dim=2, hidden_size=256, dropout=0.1)
+> ```
 
 This is a simple two-layer network with ReLU activations. The final Tanh ensures outputs are bounded, which is common when action spaces are normalized. For robotics tasks with moderate complexity, networks with 256-512 units per layer typically work well. Going larger doesn't always help and can lead to overfitting on small demo datasets.
 
@@ -356,6 +370,14 @@ for epoch in range(num_epochs):
 print("Training complete. Best validation loss:", best_val_loss)
 ```
 
+> **Implementation note:** Our training is handled by `src.policies.bc.BCTrainer`:
+> ```python
+> from src.policies.bc import BCTrainer
+> trainer = BCTrainer(policy, lr=1e-3)
+> history = trainer.train(train_loader, val_loader, epochs=50)
+> trainer.save("checkpoints/bc_policy.pt")
+> ```
+
 **Hyperparameter Choices**
 
 Learning rate: Start with 3e-4, a common value for Adam. If loss isn't decreasing, try 1e-3. If training is unstable, try 1e-4.
@@ -417,6 +439,14 @@ print(f"Mean Return: {mean_return:.2f} ± {std_return:.2f}")
 if success_rate is not None:
     print(f"Success Rate: {success_rate*100:.1f}%")
 ```
+
+> **Implementation note:** Use `src.evaluation.metrics.evaluate_policy()` and `src.policies.utils.policy_to_numpy_fn()`:
+> ```python
+> from src.evaluation.metrics import evaluate_policy
+> from src.policies.utils import load_policy, policy_to_numpy_fn
+> policy = load_policy("checkpoints/bc_policy.pt", obs_dim=11, action_dim=2)
+> results = evaluate_policy(policy_to_numpy_fn(policy), env, num_episodes=100)
+> ```
 
 **What to Expect**
 

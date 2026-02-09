@@ -1,0 +1,2 @@
+env_id: Pusher-v4
+max_episode_steps: 100

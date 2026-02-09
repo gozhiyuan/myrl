@@ -134,7 +134,8 @@ This repository addresses these issues by combining:
 robotics-rl-system/
 ├── README.md                    # Clear setup + quick start
 ├── PRD.md                       # This document
-├── pyproject.toml              # Poetry/pip dependencies
+├── pyproject.toml              # Project config (uv, setuptools)
+├── requirements.txt            # Pinned dependencies
 ├── .pre-commit-config.yaml
 │
 ├── configs/                     # Hydra configurations
@@ -151,6 +152,7 @@ robotics-rl-system/
 │       └── default.yaml
 │
 ├── scripts/                     # Executable entry points
+│   ├── verify_install.py       # Environment & dependency check
 │   ├── 01_generate_demos.py
 │   ├── 02_train_bc.py
 │   ├── 03_train_ppo_scratch.py
@@ -174,14 +176,13 @@ robotics-rl-system/
 │   ├── policies/
 │   │   ├── bc.py               # Behavior cloning trainer
 │   │   ├── networks.py         # Policy network architectures
-│   │   └── utils.py
+│   │   └── utils.py            # Weight transfer to SB3
 │   │
 │   ├── world_model/
 │   │   ├── ensemble.py         # Ensemble dynamics model
 │   │   ├── training.py         # WM training loop
 │   │   ├── rollout.py          # Multi-step prediction
-│   │   ├── uncertainty.py      # Uncertainty quantification
-│   │   └── safety.py           # Action gating logic
+│   │   └── uncertainty.py      # Uncertainty quantification
 │   │
 │   ├── evaluation/
 │   │   ├── metrics.py          # Success rate, returns, etc
@@ -199,30 +200,18 @@ robotics-rl-system/
 │       ├── seed.py             # Reproducibility utils
 │       └── config.py           # Hydra helpers
 │
-├── tests/
-│   ├── test_envs.py
-│   ├── test_determinism.py
-│   ├── test_bc_training.py
-│   ├── test_world_model.py
-│   └── test_deployment.py
+├── tests/                       # Unit & integration tests
 │
-├── notebooks/                   # Analysis notebooks
-│   ├── 01_explore_envs.ipynb
-│   ├── 02_bc_ablations.ipynb
-│   └── 03_world_model_analysis.ipynb
+├── data/                        # Generated data artifacts
+│   ├── demos/                   # Demonstration episodes (HDF5)
+│   └── transitions/            # Collected transitions (HDF5)
 │
-├── docs/
-│   ├── SETUP.md
-│   ├── EXPERIMENTS.md          # How to run experiments
-│   ├── EVALUATION.md           # Eval methodology
-│   ├── WORLD_MODELS.md         # WM design decisions
-│   └── DEPLOYMENT.md
+├── checkpoints/                 # Saved model weights
 │
 └── outputs/                     # Generated artifacts
-    ├── checkpoints/
     ├── logs/
-    ├── evaluations/
-    └── figures/
+    ├── figures/
+    └── evaluations/
 ```
 
 ---
@@ -307,6 +296,8 @@ It is **not** used to replace simulation or train large generative models.
 - Input: concatenated (state, action)
 - Output: Gaussian distribution over state delta (Δs)
 - Loss: Gaussian negative log likelihood
+
+> **Phase 1 Note**: The initial scaffold implementation uses MSE loss (mean squared error on predicted Δs) rather than Gaussian NLL. Each ensemble member outputs a single deterministic prediction. Gaussian NLL — where each member outputs (mean, log_var) and the loss becomes the negative log-likelihood of the target under the predicted Gaussian — is deferred to Phase 2, at which point aleatoric uncertainty estimation becomes available.
 
 **Network:**
 - Layers: [256, 256, 256]
@@ -557,3 +548,57 @@ If you use this codebase in your research or projects, please cite:
 - Twitter: @your-handle
 
 For questions or discussions, please open an issue on GitHub.
+
+---
+
+## 22. Implementation Status
+
+### 22.1 Phase 1 Status (Scaffold Complete)
+
+| Component | Status | Notes |
+|-----------|--------|-------|
+| Project config (pyproject.toml, requirements.txt) | Done | Uses uv, setuptools.build_meta |
+| Directory structure | Done | src/ prefix layout per PRD |
+| src/utils/ (seed, config, logging) | Done | W&B wrapper is no-op until wandb login |
+| Hydra configs | Done | 7 YAML files under configs/ |
+| src/envs/ (registry, wrappers) | Done | TransitionLoggerWrapper, NormalizeObservationWrapper |
+| src/data/ (dataset, collectors, normalization) | Done | BCDataset, TransitionDataset, HDF5 I/O |
+| src/policies/ (networks, bc, utils) | Done | BCPolicy MLP, BCTrainer, transfer_weights_to_sb3 |
+| src/world_model/ (ensemble, training, rollout, uncertainty) | Done | MSE loss, early stopping, epistemic uncertainty |
+| src/evaluation/ (metrics, statistical, regression, visualization) | Done | Bootstrap CI, paired t-test, Cohen's d |
+| src/deployment/ (onnx_export, inference, benchmark) | Done | ONNX export, PolicyInference, latency benchmark |
+| Scripts (verify_install + 01-09) | Done | All support --help and --fast |
+| Tests (22 tests) | Done | ~5s on CPU, all passing |
+
+### 22.2 Known Deviations from Original Spec
+
+| Item | Spec Says | Implementation | Rationale |
+|------|-----------|---------------|-----------|
+| Layout | README used flat (envs/, rl/) | src/ prefix | PRD is primary spec |
+| Script names | README lacked numeric prefix | 01_ through 09_ prefixes | Explicit ordering |
+| Policy module | README said rl/ | src/policies/ | PRD is primary spec |
+| World model loss | Gaussian NLL | MSE | Simpler for Phase 1 scaffold |
+| Safety gating | Full implementation | Deferred | Phase 2 |
+| Demo generator | Scripted expert | Random policy placeholder | Needs scripted expert for real results |
+| Package manager | pip | uv | User preference |
+| onnxscript | Not mentioned | Required dependency | torch>=2.10 needs it for ONNX export |
+
+### 22.3 Next Steps (Priority Order)
+
+#### High Priority
+1. **Write scripted expert policy for Reacher** — Current demo generator uses random actions. Need a goal-directed controller (move toward target) as described in 02_IMITATION_LEARNING.md. This is required for meaningful BC training results.
+2. **Full pipeline run** — Run all scripts without --fast (100 demos, 50 BC epochs, 100K PPO timesteps) to validate end-to-end with real training.
+3. **Git commit** — All scaffold code is uncommitted.
+
+#### Phase 2
+4. **Gaussian NLL loss** — Upgrade world model from MSE to Gaussian negative log-likelihood. Each ensemble member outputs (mean, log_var) and loss becomes NLL. Enables aleatoric uncertainty estimation.
+5. **Safety gating module** (`src/world_model/safety.py`) — Implement SafetyGate class following design in 05_SAFETY_GATING.md: constraint checking, uncertainty thresholds, intervention strategies (action blocking, clipping, fallback to BC).
+6. **Aleatoric uncertainty** — With Gaussian NLL, combine epistemic (ensemble disagreement) and aleatoric (predicted variance): u = Var_ensemble(mu) + Mean(predicted_variance).
+
+#### Phase 3
+7. **GitHub Actions CI** — pytest on push, ruff check, black --check
+8. **W&B integration** — Connect logging wrapper to actual W&B runs for experiment tracking
+9. **Coverage reporting** — Add pytest-cov, target >80%
+10. **Scripted expert for Pusher-v4** — Second environment to validate generalization
+11. **Notebooks** — Analysis notebooks (deferred from Phase 1)
+12. **Documentation cleanup** — Update guides 00-06 code examples with actual import paths

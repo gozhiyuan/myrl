@@ -6,8 +6,8 @@ This guide teaches you how to train an ensemble of neural network dynamics model
 
 **Prerequisites:** Trained policy (BC or PPO), logged transitions from rollouts  
 **Time Required:** 30-60 minutes on CPU  
-**Key Script:** `scripts/04_train_world_model.py`  
-**Output:** Ensemble model in `checkpoints/world_model_ensemble.pt`  
+**Key Script:** `scripts/06_train_world_model.py` and `scripts/08_analyze_world_model.py`
+**Output:** Ensemble model in `checkpoints/world_model.pt`
 **Success Metrics:** One-step error <0.01, uncertainty correlates with error
 
 ## What Are World Models?
@@ -49,6 +49,11 @@ print(f"State dim: {states.shape[1]}, Action dim: {actions.shape[1]}")
 # Check data quality
 state_ranges = states.max(axis=0) - states.min(axis=0)
 print(f"State coverage: {state_ranges}")  # Should show variation in each dimension
+```
+
+**Implementation note:** In our system, transitions are collected via `src.data.collectors.collect_rollouts()` and stored at `data/transitions/transitions.h5`. Run:
+```bash
+uv run python scripts/05_collect_transitions.py --num-episodes 100
 ```
 
 If you have fewer than fifty thousand transitions, consider running more episodes. While you can train on less, more data generally helps the model generalize better. Aim for at least one hundred thousand transitions for robust world models.
@@ -97,6 +102,12 @@ dataset = TransitionDataset(states, actions, next_states)
 train_loader = DataLoader(dataset, batch_size=512, shuffle=True)
 ```
 
+**Implementation note:** Our dataset class is at `src.data.dataset.TransitionDataset`:
+```python
+from src.data.dataset import TransitionDataset
+dataset = TransitionDataset("data/transitions/transitions.h5")
+```
+
 We predict state changes (deltas) rather than absolute next states because changes tend to be smaller and more structured, making them easier to learn.
 
 ### Step 2: Define the Dynamics Model
@@ -123,6 +134,8 @@ class DynamicsModel(nn.Module):
         x = torch.cat([state, action], dim=-1)
         return self.network(x)
 ```
+
+**Implementation note:** Our implementation at `src.world_model.ensemble.DynamicsModel` uses SiLU activation and LayerNorm between layers (3 hidden layers of 256 units), and predicts state deltas. The `EnsembleDynamicsModel` wraps K=5 models. Phase 1 uses MSE loss; Gaussian NLL is planned for Phase 2.
 
 This architecture is deliberately simple. World models don't need to be huge because the dynamics functions they approximate are usually relatively smooth. A few hundred hidden units typically suffice for robotics control tasks.
 
@@ -170,6 +183,16 @@ torch.save({
 }, 'checkpoints/world_model_ensemble.pt')
 ```
 
+**Implementation note:** Training is handled by `src.world_model.training.WorldModelTrainer` which supports early stopping:
+```python
+from src.world_model.ensemble import EnsembleDynamicsModel
+from src.world_model.training import WorldModelTrainer
+model = EnsembleDynamicsModel(obs_dim, action_dim, ensemble_size=5, hidden_size=256)
+trainer = WorldModelTrainer(model, lr=1e-3, patience=10)
+history = trainer.train(train_loader, val_loader, epochs=50)
+```
+Run with: `uv run python scripts/06_train_world_model.py --fast`
+
 Training should complete in minutes on a CPU. The loss should decrease to below 0.01 (on normalized data) if the model is fitting well.
 
 ## Using the Ensemble for Prediction
@@ -204,6 +227,12 @@ print(f"Predicted next state: {next_state_pred}")
 print(f"Uncertainty (variance): {uncertainty}")
 ```
 
+**Implementation note:** Use `EnsembleDynamicsModel.predict()` for mean+variance, and `src.world_model.rollout.multistep_rollout()` for multi-step trajectories:
+```python
+from src.world_model.rollout import multistep_rollout
+predicted_obs, uncertainties = multistep_rollout(model, initial_obs, actions)
+```
+
 The mean prediction is our best estimate of the next state. The variance tells us how much the ensemble members disagree, indicating our confidence in that prediction.
 
 ## Evaluating World Model Quality
@@ -228,6 +257,13 @@ print(f"Mean uncertainty: {np.mean(uncertainties):.4f}")
 correlation = np.corrcoef(errors, uncertainties)[0, 1]
 print(f"Uncertainty-error correlation: {correlation:.3f}")
 ```
+
+**Implementation note:** Uncertainty quantification is in `src.world_model.uncertainty`:
+```python
+from src.world_model.uncertainty import compute_uncertainty_score
+uncertainty = compute_uncertainty_score(model, obs, action)
+```
+Run analysis with: `uv run python scripts/08_analyze_world_model.py`
 
 Good uncertainty calibration means higher uncertainty should correlate with higher error. If correlation is positive (above zero point three or so), your ensemble is providing useful uncertainty estimates. If correlation is near zero or negative, the uncertainty signal may not be reliable.
 

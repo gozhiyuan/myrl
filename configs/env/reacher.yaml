@@ -1,0 +1,2 @@
+env_id: Reacher-v4
+max_episode_steps: 50

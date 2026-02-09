@@ -6,8 +6,8 @@ This guide explains how to fine-tune your behavior cloning policy using Proximal
 
 **Prerequisites:** BC policy trained (`checkpoints/bc_policy.pt`)  
 **Time Required:** 2-4 hours on CPU, 20-60 minutes on GPU  
-**Key Script:** `scripts/03_train_ppo.py`  
-**Output:** Improved policy in `checkpoints/ppo_policy.pt`  
+**Key Script:** `scripts/03_train_ppo_scratch.py` and `scripts/04_finetune_bc_to_ppo.py`
+**Output:** Improved policy in `checkpoints/ppo_scratch.zip` and `checkpoints/ppo_finetuned.zip`
 **Success Metrics:** Reward improvement >20% over BC baseline, stable learning curves
 
 ## Why PPO After Behavior Cloning?
@@ -47,6 +47,16 @@ model.policy.load_state_dict(bc_checkpoint['model_state_dict'])
 print("Initialized PPO from BC checkpoint")
 ```
 
+**Implementation note:** In our system, weight transfer is handled by `src.policies.utils.transfer_weights_to_sb3()`:
+```python
+from src.policies.utils import load_policy, transfer_weights_to_sb3
+from stable_baselines3 import PPO
+bc_policy = load_policy("checkpoints/bc_policy.pt", obs_dim=11, action_dim=2)
+model = PPO("MlpPolicy", env, policy_kwargs={"net_arch": [256, 256]}, seed=42)
+transfer_weights_to_sb3(bc_policy, model)
+```
+Run with: `uv run python scripts/04_finetune_bc_to_ppo.py --fast`
+
 Verify the initialization worked by running a few test episodes. The PPO policy should immediately perform as well as your BC policy since they're using the same weights at this point.
 
 ### Step 2: Configure PPO Hyperparameters
@@ -67,6 +77,8 @@ model = PPO(
     verbose=1
 )
 ```
+
+**Implementation note:** These defaults are configured in `configs/policy/ppo.yaml`.
 
 The learning rate of 3e-4 works well for most tasks. If training is unstable, reduce to 1e-4. If progress is too slow, you could try 1e-3, though this risks instability.
 
@@ -163,6 +175,10 @@ env = SubprocVecEnv([make_env for _ in range(8)])
 **Be patient with convergence.** Unlike supervised learning where loss drops steadily, RL training is noisy. The reward might bounce around for a while before trending upward. Let it train for at least 100K steps before judging.
 
 ## Next Steps
+
+Run the training scripts:
+- PPO from scratch: `uv run python scripts/03_train_ppo_scratch.py --fast`
+- BC to PPO fine-tuning: `uv run python scripts/04_finetune_bc_to_ppo.py --fast`
 
 With a trained PPO policy in hand, you're ready to build the world model that will enable predictive safety. Read **04_WORLD_MODELS.md** to learn how to train dynamics models on your collected experience.
 
