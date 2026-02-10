@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 ## Project Overview
 
@@ -44,6 +44,8 @@ uv run black src/ tests/ scripts/
 - Build backend: `setuptools.build_meta`
 - Script names use numeric prefixes for pipeline ordering
 - `--fast` flag on all scripts for smoke testing (fewer episodes/epochs)
+- `01_generate_demos.py` defaults to `--policy scripted` (`--policy random` is available for quick baselines)
+- `05_collect_transitions.py`, `07_evaluate_policy.py`, and `09_export_onnx.py` support both BC checkpoints (`.pt`) and PPO checkpoints (`.zip`)
 - PRD is the original spec; code is source of truth when they conflict
 - Deviations from docs recorded in `CHANGELOG.md`
 - MSE loss for world model (Gaussian NLL deferred to Phase 2)
@@ -68,6 +70,7 @@ demos (HDF5) → BC training → BC checkpoint (.pt)
 ## Test Patterns
 
 - Shared fixtures in `tests/conftest.py` (auto-seeds every test with seed=42)
+- `reacher_env` fixture uses Reacher-v4 when available, otherwise falls back to Pendulum-v1 for portability
 - `demo_h5` / `transition_h5` fixtures generate small HDF5 files in tmp dirs
 - `bc_policy` / `ensemble_model` fixtures use hidden_size=64, ensemble_size=2 for speed
 - Training tests assert loss decreases over a few epochs

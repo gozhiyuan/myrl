@@ -32,6 +32,7 @@ Run the scripts in order. Use `--fast` for quick smoke tests.
 ```bash
 # 1. Generate demonstration data
 uv run python scripts/01_generate_demos.py --fast
+# Default demo policy is scripted (use --policy random for smoke-only baselines)
 
 # 2. Train BC policy
 uv run python scripts/02_train_bc.py --fast
@@ -43,19 +44,22 @@ uv run python scripts/03_train_ppo_scratch.py --fast
 uv run python scripts/04_finetune_bc_to_ppo.py --fast
 
 # 5. Collect transitions from trained policy
-uv run python scripts/05_collect_transitions.py --fast
+uv run python scripts/05_collect_transitions.py --checkpoint checkpoints/ppo_finetuned.zip --fast
+# (also supports BC checkpoints, e.g. checkpoints/bc_policy.pt)
 
 # 6. Train ensemble world model
 uv run python scripts/06_train_world_model.py --fast
 
 # 7. Evaluate policy with statistical metrics
-uv run python scripts/07_evaluate_policy.py --fast
+uv run python scripts/07_evaluate_policy.py --checkpoint checkpoints/ppo_finetuned.zip --fast
+# (also supports BC checkpoints, e.g. checkpoints/bc_policy.pt)
 
 # 8. Analyze world model predictions & uncertainty
 uv run python scripts/08_analyze_world_model.py
 
 # 9. Export to ONNX and benchmark inference latency
-uv run python scripts/09_export_onnx.py --benchmark
+uv run python scripts/09_export_onnx.py --checkpoint checkpoints/ppo_finetuned.zip --benchmark
+# (supports both BC .pt and PPO .zip checkpoints)
 ```
 
 Drop `--fast` for full-scale training runs. All scripts support `--help`.
